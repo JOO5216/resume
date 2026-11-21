@@ -1,4 +1,4 @@
-import {schema,validateResume,flattenResume} from './core.js';
+import {schema,validateResume,flattenResume,isSensitiveField} from './core.js';
 
 export const providers={
  local:{name:'本机轻量模型（llama.cpp）',url:'http://127.0.0.1:18765/v1/chat/completions',origin:'http://127.0.0.1/*',model:'resume-qwen'},
@@ -35,15 +35,16 @@ export async function requestJSON(config,system,data,fetcher=fetch,outputSchema=
 }
 export function fieldPayload(fields,entries){
  // 对应关系只需要结构信息；不向模型发送简历值、网站已有值或整页内容。
- return {fields:fields.map(({id,label,section,recordIndex,type,options})=>({id,label,section,recordIndex,type,options,allowedEntryIds:entries.filter(e=>(!section||e.section===section)&&(!Number.isInteger(recordIndex)||e.index===recordIndex)).map(e=>e.id)})),entries:entries.map(({id,section,index,field})=>({id,section,index,field}))};
+ return {fields:fields.filter(f=>!isSensitiveField(f.label)).map(({id,label,section,recordIndex,type,options})=>({id,label,section,recordIndex,type,options,allowedEntryIds:entries.filter(e=>!isSensitiveField(e.field)&&(!section||e.section===section)&&(!Number.isInteger(recordIndex)||e.index===recordIndex)).map(e=>e.id)})),entries:entries.filter(e=>!isSensitiveField(e.field)).map(({id,section,index,field})=>({id,section,index,field}))};
 }
 export function validateMappings(data,fields,entries){
  if(!data||Object.keys(data).some(k=>k!=='mappings')||!Array.isArray(data.mappings))throw Error('AI 字段对应格式不合法');
  const seen=new Set();
  for(const m of data.mappings){
-  if(!m||Object.keys(m).some(k=>!['fieldId','entryId','confidence','reason'].includes(k))||!fields.some(f=>f.id===m.fieldId)||!entries.some(e=>e.id===m.entryId)||seen.has(m.fieldId)||typeof m.confidence!=='number'||m.confidence<0||m.confidence>1)throw Error('AI 返回了未知或重复的字段对应，未应用');
+  if(!m||Object.keys(m).some(k=>!['fieldId','entryId','confidence','reason'].includes(k))||!fields.some(f=>f.id===m.fieldId)||!entries.some(e=>e.id===m.entryId)||seen.has(m.fieldId)||!Number.isFinite(m.confidence)||m.confidence<0||m.confidence>1)throw Error('AI 返回了未知或重复的字段对应，未应用');
   if(m.reason!==undefined&&typeof m.reason!=='string')throw Error('AI 对应依据格式错误');
   const field=fields.find(f=>f.id===m.fieldId),entry=entries.find(e=>e.id===m.entryId);
+  if(isSensitiveField(field.label,entry.field))throw Error('AI 对应包含敏感字段，未应用');
   if((field.section&&field.section!==entry.section)||(Number.isInteger(field.recordIndex)&&field.recordIndex!==entry.index))throw Error('AI 对应了错误的经历分区或序号，未应用');
   seen.add(m.fieldId);
  }

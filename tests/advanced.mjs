@@ -1,9 +1,11 @@
 import {chromium} from '@playwright/test';
 import assert from 'node:assert/strict';
-import {fileURLToPath} from 'node:url';
+import {installContent} from './helpers.mjs';
 const browser=await chromium.launch({channel:'msedge',headless:true});
 try{
  const page=await browser.newPage();
+ await page.route('https://career.huawei.com/**',route=>route.fulfill({body:'<!doctype html><html></html>',contentType:'text/html'}));
+ await page.goto('https://career.huawei.com/test');
  await page.setContent(`<form><section><h2>教育经历</h2><fieldset><label>学校<input></label><label>开始时间<input type="month"></label></fieldset><button type="button" id="add">新增教育经历</button></section><label>学历<input id="degree" role="combobox" aria-controls="degree-options" readonly></label><ul id="degree-options" role="listbox" hidden><li role="option">本科</li><li role="option">硕士</li></ul><label>城市<input id="city" role="combobox" aria-controls="cities" readonly></label><ul id="cities" role="listbox" hidden><li role="option">浙江省</li></ul><label>搜索学校<input id="search-school" role="combobox" aria-controls="school-options"></label><ul id="school-options" role="listbox" hidden></ul><label>日期<input id="date" readonly aria-controls="calendar"></label><div id="calendar" role="dialog" hidden><button type="button" data-date="2027-06-01">1</button></div><fieldset><legend>紧急联系人</legend><label>姓名<input id="emergency"></label></fieldset><label>验证码<input></label><button>提交申请</button></form>`);
  await page.evaluate(()=>{
   globalThis.chrome={runtime:{onMessage:{addListener(){}}}};globalThis.submits=0;document.querySelector('form').onsubmit=e=>{e.preventDefault();globalThis.submits++;};
@@ -18,7 +20,7 @@ try{
   document.querySelector('#date').onclick=()=>document.querySelector('#calendar').hidden=false;
   document.querySelector('#calendar button').onclick=()=>{document.querySelector('#date').value='2027-06-01';document.querySelector('#calendar').hidden=true;};
  });
- await page.addScriptTag({path:fileURLToPath(new URL('../src/content.js',import.meta.url))});
+ await installContent(page);
  const added=await page.evaluate(()=>globalThis.__resumeCopilot.ensureRecords({教育经历:2}));
  assert.equal(added[0].added,1);
  let fields=await page.evaluate(()=>globalThis.__resumeCopilot.scan());
