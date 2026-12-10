@@ -40,5 +40,58 @@ try{
  await page.setContent('<div class="module-container projectExperienceModule"><div class="module-main"><div class="aui-form-item"><label class="aui-form-item__label">项目名称</label><div class="aui-form-item__content"><input placeholder="请输入"></div></div></div><div class="module-main"><div class="aui-form-item"><label class="aui-form-item__label">项目名称</label><div class="aui-form-item__content"><input placeholder="请输入"></div></div></div></div>');
  const huawei=await page.evaluate(()=>globalThis.__resumeCopilot.scan());
  assert.deepEqual(huawei.map(f=>[f.label,f.section,f.recordIndex]),[['项目名称','项目经历',0],['项目名称','项目经历',1]]);
+ await page.setContent(`<form>
+  <label for="school">Current School Name*</label><div class="select-shell"><input id="school" role="combobox" aria-expanded="false"><input aria-hidden="true" tabindex="-1" required aria-label="Current School Name"></div>
+  <label>专业<input id="major" role="combobox"></label>
+  <label>搜索城市<input id="city-search" role="combobox" aria-autocomplete="list"></label>
+  <label>出生日期<input type="date" id="dob"></label><label>开始时间<input type="month" id="start"></label>
+  <fieldset><legend>性别</legend><label>男<input type="radio" name="gender" value="male" disabled></label><label>女<input type="radio" name="gender" value="female"></label></fieldset>
+  <label>在读<input type="checkbox" id="student"></label>
+  <fieldset aria-label="Privacy Policy"><label>Acknowledge<input type="checkbox" id="consent"></label></fieldset>
+  <label>语言<select multiple id="languages"><option value="zh">中文</option><option value="en">英文</option></select></label>
+ </form>`);
+ await page.evaluate(()=>{
+  const school=document.querySelector('#school');
+  const city=document.querySelector('#city-search');
+  const major=document.querySelector('#major');
+  major.addEventListener('keyup',event=>{
+   if(event.key!=='ArrowDown')return;
+   const menu=document.createElement('div');menu.id='major-popup';menu.setAttribute('role','listbox');menu.innerHTML='<div role="option">Data Science</div>';
+   menu.onclick=()=>{major.value='Data Science';menu.remove();};
+   major.setAttribute('aria-controls',menu.id);document.body.append(menu);
+  });
+  city.addEventListener('input',()=>{
+   if(city.value!=='London')return;
+   const menu=document.createElement('div');menu.id='city-popup';menu.setAttribute('role','listbox');menu.innerHTML='<div role="option">London</div>';
+   menu.onclick=()=>{city.setAttribute('data-selected','London');menu.remove();};
+   city.setAttribute('aria-controls',menu.id);document.body.append(menu);
+  });
+  school.parentElement.addEventListener('mousedown',()=>{
+   const menu=document.createElement('div');menu.id='school-popup';menu.setAttribute('role','listbox');menu.innerHTML='<div role="option">42 Paris</div>';
+   menu.onclick=()=>{
+    const selected=document.createElement('span');selected.className='select__single-value';selected.textContent='42 Paris';
+    school.before(selected);school.setAttribute('aria-expanded','false');menu.remove();
+   };
+   document.body.append(menu);school.setAttribute('aria-expanded','true');school.setAttribute('aria-controls',menu.id);
+  },{once:true});
+ });
+ const modern=await page.evaluate(()=>globalThis.__resumeCopilot.scan());
+ assert.equal(modern.filter(f=>f.label.includes('Current School Name')).length,1);
+ assert.equal(modern.some(f=>f.label.includes('Acknowledge')),false);
+ const values={'Current School Name*':'42 Paris','专业':'Data Science','搜索城市':'London','出生日期':'2002年1月2日','开始时间':'2021年9月','性别':'女','在读':'是','语言':'中文\n英文'};
+ const changed=await page.evaluate(items=>globalThis.__resumeCopilot.fill(items,false),modern.map(f=>({id:f.id,value:values[f.label]})));
+ assert.ok(changed.every(r=>r.status.startsWith('已填写')),JSON.stringify(changed));
+ const selected=await page.evaluate(()=>({
+  school:document.querySelector('.select__single-value').textContent,city:document.querySelector('#city-search').dataset.selected,major:document.querySelector('#major').value,
+  dob:document.querySelector('#dob').value,start:document.querySelector('#start').value,
+  gender:document.querySelector('input[name="gender"]:checked').value,
+  student:document.querySelector('#student').checked,consent:document.querySelector('#consent').checked,
+  languages:[...document.querySelector('#languages').selectedOptions].map(o=>o.value)
+ }));
+ assert.deepEqual(selected,{school:'42 Paris',city:'London',major:'Data Science',dob:'2002-01-02',start:'2021-09',gender:'female',student:true,consent:false,languages:['zh','en']});
+ const repeated=await page.evaluate(()=>globalThis.__resumeCopilot.scan());
+ assert.equal(repeated.find(f=>f.label==='Current School Name*').value,'42 Paris');
+ const protectedChoice=await page.evaluate(id=>globalThis.__resumeCopilot.fill([{id,value:'Other'}],false),repeated.find(f=>f.label==='Current School Name*').id);
+ assert.equal(protectedChoice[0].status,'已有内容，跳过');
  console.log('PASS: 新增经历、重复行索引、搜索/只读下拉、级联选项、日期选择、验证码排除、歧义停止、不提交');
 }finally{await browser.close();}

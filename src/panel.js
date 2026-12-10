@@ -1,4 +1,4 @@
-import {schema,flattenResume,validateResume,validateResumeData,isSensitiveField,matchField} from './core.js';
+import {schema,flattenResume,validateResume,validateResumeData,isSensitiveField,matchEntries,formatFieldValue} from './core.js';
 import {providers,parseResume,mapFields,requestJSON} from './ai.js';
 import {extractText} from './parser.js';
 const $=s=>document.querySelector(s);
@@ -25,7 +25,7 @@ function edit(){
 async function save(){validateResumeData(resume);await chrome.storage.local.set({resume});dirty=false;entries=flattenResume(resume);invalidate();status('简历已保存。请重新识别网页。');}
 function invalidate(){rows=[];$('#fields').replaceChildren();$('#apply').disabled=true;scanTab=null;}
 async function active(){const [tab]=await chrome.tabs.query({active:true,currentWindow:true});if(!tab?.id)throw Error('没有可用网页');return tab;}
-async function inject(allowPrompt=true){const tab=await active();if(!/^https?:\/\//.test(tab.url||''))throw Error('请先打开普通招聘网页');const origin=new URL(tab.url).origin+'/*';if(!await chrome.permissions.contains({origins:[origin]})&&(!allowPrompt||!await chrome.permissions.request({origins:[origin]})))throw Error('请点击“重新识别”并授权读取这个网站');await chrome.scripting.executeScript({target:{tabId:tab.id},files:['src/safety.js','src/adapters.js','src/content.js']});try{await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},files:['src/safety.js','src/adapters.js','src/content.js']});}catch{}return tab;}
+async function inject(allowPrompt=true){const tab=await active();if(!/^https?:\/\//.test(tab.url||''))throw Error('请先打开普通招聘网页');const origin=new URL(tab.url).origin+'/*';if(!await chrome.permissions.contains({origins:[origin]})&&(!allowPrompt||!await chrome.permissions.request({origins:[origin]})))throw Error('请点击“重新识别”并授权读取这个网站');await chrome.scripting.executeScript({target:{tabId:tab.id},files:['src/safety.js','src/dates.js','src/adapters.js','src/content.js']});try{await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},files:['src/safety.js','src/dates.js','src/adapters.js','src/content.js']});}catch{}return tab;}
 async function scan(allowPrompt=true){
  if(dirty)throw Error('请先保存已修改的简历，再识别网页');
  validateResumeData(resume);
@@ -34,20 +34,21 @@ async function scan(allowPrompt=true){
  let results;const func=()=>({fields:globalThis.__resumeCopilot?.scan()||[]});
  try{results=await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},func});}catch{results=await chrome.scripting.executeScript({target:{tabId:tab.id},func});}
  for(const frame of results){for(const f of frame.result.fields){
-  const field=matchField(f.label);let candidates=entries.filter(e=>e.field===field);
-  if(f.section)candidates=candidates.filter(e=>f.section===e.section);
-  if(Number.isInteger(f.recordIndex))candidates=candidates.filter(e=>e.index===f.recordIndex);
-  const card=node('div');card.className='card';const label=node('label');const check=node('input');check.type='checkbox';check.checked=candidates.length===1&&!f.value;label.append(check,document.createTextNode(` ${f.label}${f.required?' *':''}`));card.append(label);
+  const candidates=matchEntries(f,entries);
+  const card=node('div');card.className='card';const label=node('label');const check=node('input');check.type='checkbox';check.checked=candidates.length===1&&!f.value;label.append(check,document.createTextNode(` ${f.label.replace(/\s*[*＊]+\s*$/,'')}${f.required?' *':''}`));card.append(label);
   if(f.section)card.append(node('p',f.section));
   const select=node('select');const blank=node('option','请选择简历字段');blank.value='';select.append(blank);
   entries.forEach(e=>{const o=node('option',e.label);o.value=e.id;select.append(o);});
-  const input=node('textarea');input.rows=2;
-  if(candidates.length===1){select.value=candidates[0].id;input.value=candidates[0].value;}
-  select.onchange=()=>{input.value=entries.find(e=>e.id===select.value)?.value||'';check.checked=!!input.value&&!f.value;};
-  const result=node('p',f.custom?'将尝试选择唯一匹配选项，请核对内容':f.value?'网页已有内容，默认跳过':candidates.length>1?'多条经历，请选择具体来源':candidates.length===1?'已对应，填写前请核对':'请选择简历字段');result.className='result';
+  const input=node('textarea');input.rows=2;input.placeholder='可直接输入或修改填写内容';
+  const previewValue=entry=>entry?formatFieldValue(entry.value,f.type,f.label)??entry.value:'';
+  if(candidates.length===1){select.value=candidates[0].id;input.value=previewValue(candidates[0]);}
+  select.onchange=()=>{input.value=previewValue(entries.find(e=>e.id===select.value));check.checked=!!input.value&&(!f.value||$('#overwrite').checked);};
+  input.oninput=()=>{check.checked=!!input.value.trim()&&(!f.value||$('#overwrite').checked);};
+  if(f.options?.length)card.append(node('p','可选项：'+f.options.slice(0,12).join('、')+(f.options.length>12?'…':'')));
+  const result=node('p',f.custom?'将尝试选择唯一匹配选项，请核对内容':f.value?'网页已有内容，默认跳过':candidates.length>1?'多条经历，请选择具体来源':candidates.length===1?'已对应，填写前请核对':'请选择简历来源，或直接输入内容');result.className='result';
   card.append(select,input,result);$('#fields').append(card);rows.push({f,frameId:frame.frameId,check,input,result,select});
  }}
- $('#apply').disabled=!rows.length;status(`识别到 ${rows.length} 个字段。${entries.length?'请核对对应关系。':'尚未导入简历，当前仅检查字段识别。'}`);
+ $('#apply').disabled=!rows.length;status(`识别到 ${rows.length} 个字段。${entries.length?'请核对对应关系。':'尚未导入简历，也可直接输入内容填写。'}`);
 }
 async function apply(){
  if(dirty)throw Error('请先保存已修改的简历，再填写网页');
@@ -121,7 +122,7 @@ $('#discardDraft').onclick=()=>{draft=null;$('#draft').hidden=true;status('已�
 $('#aiMap').onclick=guard(async()=>{
  if(!rows.length)throw Error('请先识别当前网页');
  const tab=await active();if(tab.id!==scanTab||tab.url!==scanURL)throw Error('页面已切换，请重新识别');
- const pending=rows.filter(r=>!r.select.value);if(!pending.length){status('所有字段已有对应；你仍可手动修改。');return;}
+ const pending=rows.filter(r=>!r.select.value&&!r.input.value.trim());if(!pending.length){status('所有字段已有对应；你仍可手动修改。');return;}
  const config=await configured();let count=0;
  for(let offset=0;offset<pending.length;offset+=20){
   const batch=pending.slice(offset,offset+20);status(`正在识别未对应字段 ${offset+1}–${Math.min(offset+20,pending.length)}…`);
@@ -130,7 +131,7 @@ $('#aiMap').onclick=guard(async()=>{
   const current=await active();if(current.id!==scanTab||current.url!==scanURL)throw Error('等待 AI 时网页已切换，请重新识别');
   for(const m of mappings){
    const row=batch.find(r=>`${r.frameId}:${r.f.id}`===m.fieldId),entry=entries.find(e=>e.id===m.entryId);
-   row.select.value=entry.id;row.input.value=entry.value;row.check.checked=m.confidence>=0.9&&!row.f.value;
+   row.select.value=entry.id;row.input.value=formatFieldValue(entry.value,row.f.type,row.f.label)??entry.value;row.check.checked=m.confidence>=0.9&&!row.f.value;
    row.result.textContent=`AI 对应（置信度 ${Math.round(m.confidence*100)}%，不是准确率保证）：${m.reason||'请核对分区和经历序号'}`;count++;
   }
  }
