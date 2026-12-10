@@ -96,20 +96,3 @@ Chrome / Edge 侧栏插件：本地简历、PDF/DOCX 文字提取、AI 简历整
 开发者：`npm install`、`npm run build`、`npm test`、`npm run test:browser`、`node tests/extension-smoke.mjs`。本机模型启动后可运行 `node tests/extension-local.mjs`。解析库打包在 vendor 内，不加载 CDN 代码。API Key 保存在 chrome.storage.session，不写入简历导出文件；本机连接文件单独保存。
 
 本版移除了岗位对比界面，专注于简历维护、字段预览和核对后填写。旧版保存的岗位数据未被删除。
-
-## 招聘页面调研（2026-11-04）
-
-| 官方入口 | 公开观察与证据边界 |
-| --- | --- |
-| [华为完善简历](https://career.huawei.com/cn/personal-center?pageType=editResume&recType=CR) | 本次抓取无法访问，未检查登录后 DOM；[官方 FAQ](https://career.huawei.com/reccampportal/portal5/faq.html)说明官网注册与投递流程。 |
-| [腾讯招聘](https://jobs.tencent.com/jobopportunity.html) | 官方检索内容说明登录、上传附件或直接录入；页面抓取没有完整表单内容。 |
-| [字节校园投递](https://jobs.bytedance.com/campus/resume/7513773595760429330/apply) | 公开抓取仅返回校园招聘标题，未取得简历字段。 |
-| [北森招聘](https://beisen.zhiye.com/campus) | 官方检索显示网申与个人中心流程，抓取没有表单 DOM。 |
-
-这些是入口与流程调研，不是各公司页面结构的完整实测。通用识别属于工程实现方案，不从以上页面推断具体前端框架。
-
-实现参考：[Chrome sidePanel](https://developer.chrome.com/docs/extensions/reference/api/sidePanel)、[Chrome scripting](https://developer.chrome.com/docs/extensions/reference/api/scripting)、[Edge sidebar](https://learn.microsoft.com/en-us/microsoft-edge/extensions/developer-guide/sidebar)。
-
-## 华为校招简历页面实测（2026-11-05）
-
-在已登录的 Edge 正常配置中，打开华为“个人中心 → 校招简历编辑”，安装本版并仅执行“识别当前网页”。识别到 79 个可见控件、40 种字段标签，项目经历区域 25 个控件（5 组项目名称），教育经历区域 12 个控件；1 个控件仍无可用标签。华为使用 `aui-form-item` 与 `*ExperienceModule` 容器，本版据此修正标签和经历分区。未导入真实简历，未点击填写或华为保存按钮，未测试实际写入。页面已填资料可能受招聘流程锁定，不能据此推断可编辑性。
