@@ -21,7 +21,10 @@ try{
  assert.equal(await page.locator('#editor').getByLabel('姓名',{exact:true}).inputValue(),'导入测试');
  await page.evaluate(()=>{globalThis.scanCalls=0;chrome.tabs={query:async()=>[{id:1,url:'https://career.example.com/resume'}]};chrome.scripting={executeScript:async options=>{if(options.func){globalThis.scanCalls++;return [{frameId:0,result:{fields:[{id:'1',label:'姓名',value:'',section:'',recordIndex:null,custom:false,required:false}]}}];}return [];}};});
  await page.getByRole('button',{name:'当前页面'}).click();
- await page.waitForFunction(()=>globalThis.scanCalls===1);
+ await page.waitForFunction(()=>globalThis.scanCalls===1&&document.querySelectorAll('#fields .card').length===1);
+ await page.locator('#fields .card select').selectOption('');
+ await page.getByPlaceholder('可直接输入或修改填写内容').fill('侧栏直接填写');
+ assert.equal(await page.locator('#fields .card input[type=checkbox]').isChecked(),true);
  assert.equal(await page.getByRole('button',{name:'填写勾选字段'}).isEnabled(),true);
  await page.getByRole('button',{name:'简历',exact:true}).click();
  await page.locator('#import').setInputFiles({name:'invalid.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({基本信息:{姓名:'无效导入',邮箱:'broken'}}))});
